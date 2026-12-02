@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=apk
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 PKG_SOURCE_URL=https://gitlab.alpinelinux.org/alpine/apk-tools.git
 PKG_SOURCE_PROTO:=git
@@ -26,7 +26,7 @@ define Package/apk/default
   SECTION:=base
   CATEGORY:=Base system
   TITLE:=apk package manager
-  DEPENDS:=+zlib +wget-any
+  DEPENDS:=+zlib +libuclient
   URL:=$(PKG_SOURCE_URL)
   PROVIDES:=apk
 endef
@@ -57,17 +57,18 @@ MESON_COMMON_ARGS = \
 	-Dhelp=enabled \
 	-Dlua_version=5.1 \
 	-Ddefault_library=static \
-	-Durl_backend=wget \
 	-Dzstd=disabled \
 	-Dpython=disabled \
 	-Dtests=disabled
 
 MESON_HOST_ARGS += \
 	$(MESON_COMMON_ARGS) \
+	-Durl_backend=wget \
 	-Dcrypto_backend=openssl
 
 MESON_ARGS += \
 	$(MESON_COMMON_ARGS) \
+	-Durl_backend=libuclient \
 	-Dcrypto_backend=$(BUILD_VARIANT) \
 	-Dminimal=true
 
@@ -90,6 +91,15 @@ endef
 
 Package/apk-mbedtls/install = $(Package/apk/default/install)
 Package/apk-openssl/install = $(Package/apk/default/install)
+
+# apk 的目标变体 meson 配置也会 find_program('lua5.1')，但 HOST_BUILD_DEPENDS
+# 只作用于 host 构建。部分 CI 只跑 packages（不跑 tools/install 里的 lua/host），
+# 导致 "Program 'lua5.1' not found"（run 46601327680）。这里在目标构建前显式
+# 把 lua/host 补上；已有 stamp 时是空操作，不影响常规固件编译。
+define Build/Prepare
+	$(call Build/Prepare/Default,)
+	$(MAKE) -C $(TOPDIR) package/utils/lua/host
+endef
 
 $(eval $(call BuildPackage,apk-mbedtls))
 $(eval $(call BuildPackage,apk-openssl))
