@@ -107,6 +107,12 @@ jobs:
             [ "$i" = '3' ] && exit 1
           done
 
+      - name: 通用设置（IPK + LuCI + 中文 + iStore ≥128M）
+        uses: ./.github/actions/common-setup
+        with:
+          target: ${{ env.TARGET }}
+          subtarget: ${{ env.SUBTARGET }}
+
       - name: 生成 .config（IPK + LuCI/Argon/中文 + iStore + 本组机型）
         run: |
           set -euo pipefail

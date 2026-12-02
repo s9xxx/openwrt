@@ -168,6 +168,13 @@ jobs:
           cp "$P/.config" dev-recipe.config
           echo ">>> 配方注入完成（仅影响本次 CI 临时源码树）"
 
+      - name: 通用设置（注入 iStore ≥128M，MT7621 除外；vendor 已由配方处理）
+        uses: ./.github/actions/common-setup
+        with:
+          target: ${{ env.TARGET }}
+          subtarget: ${{ env.SUBTARGET }}
+          istore: 'false'
+
       - name: 生成 .config（IPK + Argon + 中文 + iStore + 配方机型）
         run: |
           set -euo pipefail
