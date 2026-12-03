@@ -240,6 +240,9 @@ jobs:
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_zyxel_wx5600-t0-ubootmod=y
           DEVS
           make defconfig
+          # 排除 <8M 小闪存机型：完整 LuCI 固件约 6MB，4M 机型会被镜像大小限制卡死
+          bash devices/common/exclude-small-flash.sh "${TARGET}" "${SUBTARGET}" .config
+          make defconfig
           # 按取模切片：本 job 只保留 group 对应的机型
           total_devs=$(grep -c '^CONFIG_TARGET_DEVICE_.*=y$' .config || true)
           [ "${total_devs:-0}" -gt 0 ] || { echo "::error::没有可用机型"; exit 1; }
