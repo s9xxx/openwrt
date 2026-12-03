@@ -229,7 +229,6 @@ jobs:
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_nradio_c8-668gl=y
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_openembed_som7981=y
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_openfi_6c=y
-          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_openwrt_one=y
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_qihoo_360t7=y
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_qihoo_360t7-ubi=y
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_routerich_ax3000=y
@@ -344,6 +343,8 @@ jobs:
                  -o -name 'sha256sums' -o -name 'profiles.json' -o -name '*.buildinfo' \) \
               -exec cp -f {} out/ \; 2>/dev/null || true
           fi
+          # 不发布 openwrt_one 机型（主线通用回退产物），即使编译误选也剔除
+          find out -maxdepth 1 -type f \( -name '*openwrt_one*' -o -name '*openwrt-one*' \) -print -delete 2>/dev/null || true
           n=$(ls out 2>/dev/null | wc -l)
           echo "产物文件: $n 个"
           [ "$n" -gt 0 ] || { echo "::error::$d 下没有产物"; exit 1; }
@@ -377,6 +378,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
+          # Release 二次兜底：artifact 中残留的 openwrt_one 一律不上传
+          find out -maxdepth 1 -type f \( -name '*openwrt_one*' -o -name '*openwrt-one*' \) -print -delete 2>/dev/null || true
           n=$(find out -type f 2>/dev/null | wc -l)
           echo "汇总产物: $n 个文件"
           [ "$n" -gt 0 ] || { echo "::error::没有可发布的产物"; exit 1; }
