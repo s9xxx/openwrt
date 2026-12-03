@@ -200,10 +200,10 @@ jobs:
           grep -q '=y$' dev-recipe.devices || echo 'CONFIG_TARGET_ALL_PROFILES=y' >> .config
           make defconfig
           # 收集 defconfig 展开后的全部 y 机型，按取模切片到本组
-          mapfile -t ALL_DEVS < <(grep -E '^CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+=y$' .config | sort)
+          mapfile -t ALL_DEVS < <(grep -E '^CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+=y$' .config | sort)
           total_devs=${#ALL_DEVS[@]}
           [ "$total_devs" -gt 0 ] || { echo "::error::没有可用机型（target=${TARGET} subtarget=${SUBTARGET}）"; exit 1; }
-          sed -i -E 's|^(CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+)=y$|# \1 is not set|' .config
+          sed -i -E 's|^(CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+)=y$|# \1 is not set|' .config
           i=0
           for d in "${ALL_DEVS[@]}"; do
             if [ $((i % ${{ matrix.total }})) -eq "${{ matrix.group }}" ]; then
@@ -216,7 +216,7 @@ jobs:
           # 兜底关闭配方可能带入的 luci-i18n-*-zh-cn，避免 defconfig 按
           # CONFIG_LUCI_LANG_zh_Hans=y 把它们重新选回来（run 46601375690）。
           sed -i -E 's|^CONFIG_PACKAGE_luci-i18n-([A-Za-z0-9_-]+)-zh-cn=y$|# CONFIG_PACKAGE_luci-i18n-\1-zh-cn is not set|' .config
-          sel=$(grep -cE '^CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+=y$' .config || true)
+          sel=$(grep -cE '^CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+=y$' .config || true)
           echo ">>> 本组机型: ${sel:-0} / ${total_devs}（组 ${{ matrix.group }}/${{ matrix.total }}）"
           [ "${sel:-0}" -gt 0 ] || { echo '::warning::本组无机型，跳过编译'; echo 'EMPTY=1' >> "$GITHUB_ENV"; exit 0; }
           grep -q '^CONFIG_PACKAGE_luci=y' .config || echo "::warning::LuCI 未启用"
