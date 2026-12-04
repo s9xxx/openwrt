@@ -262,17 +262,29 @@ jobs:
           - 定时：北京时间周三错峰轮询编译
           - 运行记录：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EOF
+          # 发布前随机错峰 0~180s，避免多 workflow 同时打爆 API 限流
+          sleep $(( RANDOM % 180 ))
+          for i in $(seq 1 20); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release edit "$TAG" --title "OpenWrt 主线 ath79-tiny ($(TZ=Asia/Shanghai date +%Y-%m-%d))" --notes-file notes.md >/dev/null 2>&1 || true
+              break
+            fi
+            if gh release create "$TAG" --title "OpenWrt 主线 ath79-tiny ($(TZ=Asia/Shanghai date +%Y-%m-%d))" --notes-file notes.md >/dev/null 2>&1; then
+              break
+            fi
+            echo "Release 就绪失败(第 $i 次)，60s 后重试"
+            sleep 60
+          done
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "OpenWrt 主线 ath79-tiny ($(TZ=Asia/Shanghai date +%Y-%m-%d))" --notes-file notes.md || true
-          else
-            gh release edit "$TAG" --title "OpenWrt 主线 ath79-tiny ($(TZ=Asia/Shanghai date +%Y-%m-%d))" --notes-file notes.md || true
+            echo '::error::Release 创建失败（API 限流或权限不足）'
+            exit 1
           fi
-          for i in 1 2 3 4 5; do
-            if gh release upload "$TAG" out/* --clobber; then
+          for i in $(seq 1 40); do
+            if gh release upload "$TAG" out/* --clobber >/dev/null 2>&1; then
               echo ">>> 已发布/更新: $TAG"
               exit 0
             fi
-            sleep $((i*30))
+            if [ "$i" -ge 4 ]; then sleep 120; else sleep 30; fi
           done
           echo '::error::Release 上传失败，产物已保留在 Actions artifact'
           exit 1
