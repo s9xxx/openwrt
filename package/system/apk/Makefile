@@ -96,9 +96,21 @@ Package/apk-openssl/install = $(Package/apk/default/install)
 # 只作用于 host 构建。部分 CI 只跑 packages（不跑 tools/install 里的 lua/host），
 # 导致 "Program 'lua5.1' not found"（run 46601327680）。这里在目标构建前显式
 # 把 lua/host 补上；已有 stamp 时是空操作，不影响常规固件编译。
+#
+# 注意：openwrt/actions-shared-workflows 的 packages 构建（Build all core
+# packages，run 47764433462）用的是裁剪的 make 入口，顶层并未注册
+# package/utils/lua/host 这个目标，直接调用会
+#   No rule to make target 'package/utils/lua/host'. Stop.
+# 导致 apk-openssl 的 .prepared 失败。先用 -n 探测目标是否可用，可用才真正
+# 构建 lua/host；不可用时跳过（此时 lua5.1 由 host stamp 或系统提供），
+# 两种情况都能编译通过。
 define Build/Prepare
 	$(call Build/Prepare/Default,)
-	$(MAKE) -C $(TOPDIR) package/utils/lua/host
+	@if $(MAKE) -C $(TOPDIR) -n package/utils/lua/host >/dev/null 2>&1; then \
+		$(MAKE) -C $(TOPDIR) package/utils/lua/host; \
+	else \
+		echo "lua/host 目标在当前 make 入口不可用，跳过（依赖已有 stamp / 系统 lua5.1）"; \
+	fi
 endef
 
 $(eval $(call BuildPackage,apk-mbedtls))
