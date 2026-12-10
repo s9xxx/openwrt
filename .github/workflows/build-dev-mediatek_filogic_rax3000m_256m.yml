@@ -178,6 +178,17 @@ jobs:
       - name: 生成 .config（IPK + Argon + 中文 + iStore + 配方机型）
         run: |
           set -euo pipefail
+          # 上游 openwrt-25.12 已移除 Lua 生态包（libuci-lua / mount-utils 改为 ucode），
+          # 但 linkease/istore 主线 Makefile 仍声明这两个依赖，导致 opkg 阶段
+          # "cannot find dependency libuci-lua/mount-utils for luci-app-store" 安装失败。
+          # iStore 走已安装的 luci-lua-runtime + curl/tar/luci-lib-taskd，
+          # 这里就地移除上游不存在的两项依赖，让 store 依赖可解析。
+          for m in feeds/istore/luci/luci-app-store/Makefile package/feeds/istore/luci-app-store/Makefile; do
+            if [ -f "$m" ]; then
+              sed -i 's/+libuci-lua //; s/+mount-utils //' "$m"
+              echo ">>> 已适配 iStore 依赖(上游25.12): $m"; grep -n 'LUCI_DEPENDS' "$m"
+            fi
+          done
           cp config/seed.config .config
           {
             echo "CONFIG_TARGET_${TARGET}=y"
@@ -221,6 +232,17 @@ jobs:
           # 这里在最终 defconfig 后强制写回，确保主题+市场进镜像
           force_sym() { local k="CONFIG_PACKAGE_$1"; grep -qE "^${k}=y$" .config && return 0; sed -i "s|^# ${k} is not set$|${k}=y|" .config; grep -qE "^${k}=y$" .config || echo "${k}=y" >> .config; }
           force_sym luci-theme-argon
+          # iStore 依赖链（上游25.12仍存在的包）：kconfig 只提要求不自动选，
+          # defconfig 会把它们压成 n，opkg 装 store 时找不到依赖，这里一并写回。
+          force_sym curl
+          force_sym tar
+          force_sym luci-lib-taskd
+          force_sym luci-lua-runtime
+          force_sym luci-lib-base
+          force_sym luci-lib-nixio
+          force_sym luci-lib-ip
+          force_sym luci-lib-jsonc
+          force_sym luci-base
           force_sym luci-app-store
           sed -i 's|^CONFIG_PACKAGE_luci-theme-vantage=y$|# CONFIG_PACKAGE_luci-theme-vantage is not set|' .config
           echo ">>> WR30U 修复：argon 主题 + iStore 已写回 .config"
