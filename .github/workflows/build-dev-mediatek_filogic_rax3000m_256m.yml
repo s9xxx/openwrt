@@ -185,8 +185,12 @@ jobs:
           # 这里就地移除上游不存在的两项依赖，让 store 依赖可解析。
           for m in feeds/istore/luci/luci-app-store/Makefile package/feeds/istore/luci-app-store/Makefile; do
             if [ -f "$m" ]; then
-              sed -i 's/+libuci-lua //; s/+mount-utils //' "$m"
-              echo ">>> 已适配 iStore 依赖(上游25.12): $m"; grep -n 'LUCI_DEPENDS' "$m"
+              # 清空 kconfig 依赖声明：上游 25.12 无 libuci-lua/mount-utils，
+              # 且 LUCI_EXTRA_DEPENDS 的版本符号在第三方 istore feed 下无法满足，
+              # 依赖不满足 defconfig 就会把 luci-app-store 压成 n。
+              # 运行时依赖在下方 .config 中显式 =y，会一并打进镜像。
+              sed -i -E 's|^LUCI_DEPENDS:=.*|LUCI_DEPENDS:=|; s|^LUCI_EXTRA_DEPENDS:=.*|LUCI_EXTRA_DEPENDS:=|' "$m"
+              echo ">>> 已适配 iStore 依赖(上游25.12): $m"; grep -n 'LUCI_.*DEPENDS' "$m"
             fi
           done
           cp config/seed.config .config
