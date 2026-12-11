@@ -178,32 +178,25 @@ jobs:
       - name: 生成 .config（IPK + Argon + 中文 + iStore + 配方机型）
         run: |
           set -euo pipefail
-          # 上游 openwrt-25.12 已移除 Lua 生态包（libuci-lua / mount-utils 改为 ucode），
-          # 但 linkease/istore 主线 Makefile 仍声明这两个依赖，导致 opkg 阶段
-          # "cannot find dependency libuci-lua/mount-utils for luci-app-store" 安装失败。
-          # iStore 走已安装的 luci-lua-runtime + curl/tar/luci-lib-taskd，
-          # 这里就地移除上游不存在的两项依赖，让 store 依赖可解析。
-          for m in feeds/istore/luci/luci-app-store/Makefile package/feeds/istore/luci-app-store/Makefile; do
+          # 2026-12-11 根治（第 5 轮）：把依赖链交给 make defconfig 自动展开。
+          # 之前把 LUCI_DEPENDS 整个清空 + 在 defconfig 后 force 一堆包，
+          # 绕过 kconfig 依赖解析，导致 bzip2/xz 被强选却缺 libbz2.so.1.0 /
+          # xz-utils，补一层漏一层。这里只删除上游 25.12 确已移除的两个包，
+          # 保留 +curl +tar +luci-lib-taskd，让 kconfig 递归展开整条依赖链。
+          # 注意路径：istore-zh.sh 把包 vendor 到 package/luci-app-store/Makefile，
+          # 旧脚本只清 feeds/istore/...（不存在），从未真正生效。
+          for m in package/luci-app-store/Makefile feeds/istore/luci/luci-app-store/Makefile package/feeds/istore/luci-app-store/Makefile package/feeds/kiddin9/luci-app-store/Makefile; do
             if [ -f "$m" ]; then
-              # 清空 kconfig 依赖声明：上游 25.12 无 libuci-lua/mount-utils，
-              # 且 LUCI_EXTRA_DEPENDS 的版本符号在第三方 istore feed 下无法满足，
-              # 依赖不满足 defconfig 就会把 luci-app-store 压成 n。
-              # 运行时依赖在下方 .config 中显式 =y，会一并打进镜像。
-              sed -i -E 's|^LUCI_DEPENDS:=.*|LUCI_DEPENDS:=|; s|^LUCI_EXTRA_DEPENDS:=.*|LUCI_EXTRA_DEPENDS:=|' "$m"
-              echo ">>> 已适配 iStore 依赖(上游25.12): $m"; grep -n 'LUCI_.*DEPENDS' "$m"
+              sed -i -E 's#\+libuci-lua ##g; s#\+mount-utils ##g; s#@\(x86_64||aarch64\) ##g; s#^LUCI_EXTRA_DEPENDS:=.*#LUCI_EXTRA_DEPENDS:=#' "$m"
+              echo ">>> 已适配 iStore 依赖(保留 curl/tar 交给 kconfig 展开): $m"; grep -n 'LUCI_.*DEPENDS' "$m"
             fi
           done
           cp config/seed.config .config
-          # 2026-12-11 修复：iStore 依赖链必须在首次 defconfig 之前写入，
-          # 让 kconfig 自动展开依赖（curl -> libcurl -> mbedtls/zlib/ca-bundle，
-          # tar -> xz/zstd/bzip2）。原来只在末次 defconfig 之后 force_sym，
-          # 绕过了依赖解析：curl 包打包时报
-          #   "Package curl is missing dependencies for the following libraries: libcurl.so.4"
-          # tar 也在并行编译阶段失败。
-          for s in libcurl libacl curl tar bzip2 libattr libzstd xz liblzma luci-lib-taskd luci-lua-runtime luci-lib-base \
-                   luci-lib-nixio luci-lib-ip luci-lib-jsonc luci-base luci-app-store; do
-            echo "CONFIG_PACKAGE_${s}=y" >> .config
-          done
+          # 只显式选中 luci-app-store；其依赖链（curl/tar/luci-lib-taskd 及
+          # 各自的传递依赖 bzip2/xz/libzstd/libacl/libattr/libbz2/xz-utils 等）
+          # 全部由 make defconfig 依据 Makefile DEPENDS 递归展开并编译成 ipk。
+          # 不再手工罗列 =y —— 手工写 =y 不触发递归解析，必然缺共享库。
+          echo "CONFIG_PACKAGE_luci-app-store=y" >> .config
           # IPK：显式锁定 USE_APK=n（Config-build.in 默认 n，防止配方/全局配置翻转）
           echo '# CONFIG_USE_APK is not set' >> .config
           {
@@ -247,25 +240,10 @@ jobs:
           # common-setup 会移除全局 iStore，argon 包在 feeds 缺失被 defconfig 丢弃；
           # 这里在最终 defconfig 后强制写回，确保主题+市场进镜像
           force_sym() { local k="CONFIG_PACKAGE_$1"; grep -qE "^${k}=y$" .config && return 0; sed -i "s|^# ${k} is not set$|${k}=y|" .config; grep -qE "^${k}=y$" .config || echo "${k}=y" >> .config; }
+          # 只写回主题和 store 本身（vendor 后可能被 defconfig 压成 n），
+          # 依赖链已由上面首次 defconfig 自动展开，绝不再 force 依赖包——
+          # defconfig 后强写依赖会绕过 kconfig 解析，重演连轮缺库失败。
           force_sym luci-theme-argon
-          # iStore 依赖链（上游25.12仍存在的包）：kconfig 只提要求不自动选，
-          # defconfig 会把它们压成 n，opkg 装 store 时找不到依赖，这里一并写回。
-          force_sym libcurl
-          force_sym curl
-          force_sym tar
-          force_sym libacl
-          force_sym bzip2
-          force_sym libattr
-          force_sym libzstd
-          force_sym xz
-          force_sym liblzma
-          force_sym luci-lib-taskd
-          force_sym luci-lua-runtime
-          force_sym luci-lib-base
-          force_sym luci-lib-nixio
-          force_sym luci-lib-ip
-          force_sym luci-lib-jsonc
-          force_sym luci-base
           force_sym luci-app-store
           sed -i 's|^CONFIG_PACKAGE_luci-theme-vantage=y$|# CONFIG_PACKAGE_luci-theme-vantage is not set|' .config
           echo ">>> WR30U 修复：argon 主题 + iStore 已写回 .config"
