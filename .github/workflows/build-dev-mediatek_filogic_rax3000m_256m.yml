@@ -196,7 +196,6 @@ jobs:
           # 各自的传递依赖 bzip2/xz/libzstd/libacl/libattr/libbz2/xz-utils 等）
           # 全部由 make defconfig 依据 Makefile DEPENDS 递归展开并编译成 ipk。
           # 不再手工罗列 =y —— 手工写 =y 不触发递归解析，必然缺共享库。
-          echo "CONFIG_PACKAGE_luci-app-store=y" >> .config
           # IPK：显式锁定 USE_APK=n（Config-build.in 默认 n，防止配方/全局配置翻转）
           echo '# CONFIG_USE_APK is not set' >> .config
           {
@@ -218,6 +217,16 @@ jobs:
           cat dev-recipe.devices >> .config
           # 有 =y 用精选机型；否则 ALL_PROFILES + 配方 =n 排除
           grep -q '=y$' dev-recipe.devices || echo 'CONFIG_TARGET_ALL_PROFILES=y' >> .config
+          # 关键（放最后，确保不被配方 =n 覆盖）：LUCI_DEPENDS 里的 +curl/+tar 是
+          # kconfig depends-on（要求已选），不会自动选中。必须在首次 defconfig 前
+          # 显式写入顶层包，让 make defconfig 递归展开整条链：
+          # curl->libcurl->SSL/zlib, tar->libacl/libattr/bzip2/xz/libzstd->libbz2/liblzma/xz-utils。
+          # 之前只在末次 defconfig 后 force，绕过递归展开，才层层缺 .so。
+          for s in luci-app-store luci-lib-taskd taskd luci-lib-xterm \
+                   curl libcurl tar; do
+            sed -i -E "s|^# CONFIG_PACKAGE_${s} is not set$|CONFIG_PACKAGE_${s}=y|" .config
+            grep -q "^CONFIG_PACKAGE_${s}=y$" .config || echo "CONFIG_PACKAGE_${s}=y" >> .config
+          done
           make defconfig
           # 收集 defconfig 展开后的全部 y 机型，按取模切片到本组
           mapfile -t ALL_DEVS < <(grep -E '^CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+=y$' .config | sort)
@@ -245,29 +254,17 @@ jobs:
           # defconfig 后强写依赖会绕过 kconfig 解析，重演连轮缺库失败。
           force_sym luci-theme-argon
           force_sym luci-app-store
-          # 2026-12-11 收敛修复：机型切片后的末次 defconfig 会把 store 及其依赖链
-          # 一起压成 n；上面 force_sym 只写回 store，导致 curl/tar 依赖缺失、
-          # libcurl 硬校验失败，且 tar 三项压缩默认 y 会引入 xz-utils/bzip2 缺包。
-          # 这里按 A/F 簇已验证方案，在末次 defconfig 之后无条件写回整条依赖链
-          # （不再依赖 kconfig 自动展开——实测 store 被压 n 后依赖根本不展开），
-          # 并从源头关闭 tar 的可选压缩，iStore 解压 ipk 只需 gzip。
-          force_on() { local k="CONFIG_PACKAGE_$1"; grep -qE "^${k}=y$" .config && return 0; sed -i "s|^# ${k} is not set$|${k}=y|" .config; grep -qE "^${k}=y$" .config || echo "${k}=y" >> .config; }
-          for p in curl libcurl tar libacl libattr liblzma libzstd bzip2 xz-utils \
-                   luci-lib-taskd luci-lib-xterm taskd luci-lua-runtime; do
-            force_on "$p"
-          done
-          sed -i 's/^CONFIG_PACKAGE_TAR_BZIP2=y$/# CONFIG_PACKAGE_TAR_BZIP2 is not set/' .config
-          sed -i 's/^CONFIG_PACKAGE_TAR_XZ=y$/# CONFIG_PACKAGE_TAR_XZ is not set/' .config
-          sed -i 's/^CONFIG_PACKAGE_TAR_ZSTD=y$/# CONFIG_PACKAGE_TAR_ZSTD is not set/' .config
-          echo ">>> 已写回 iStore/tar 依赖链并关闭 tar 可选压缩"
           sed -i 's|^CONFIG_PACKAGE_luci-theme-vantage=y$|# CONFIG_PACKAGE_luci-theme-vantage is not set|' .config
           echo ">>> WR30U 修复：argon 主题 + iStore 已写回 .config"
           # 2026-12-11 加固：防止 USE_APK 被翻转成 APK（本仓库固件统一 IPK）
           sed -i 's/^CONFIG_USE_APK=y$/# CONFIG_USE_APK is not set/' .config
           grep -q '^CONFIG_USE_APK=y$' .config && { echo '::error::USE_APK=y，与 IPK 要求冲突'; exit 1; } || true
-          # 硬校验：libcurl 缺失会让 curl 打包时报 libcurl.so.4 no such dependency
-          grep -q '^CONFIG_PACKAGE_libcurl=y$' .config \
-            || { echo '::error::libcurl 未选中（curl 打包会失败）'; exit 1; }
+          # 硬校验：确认依赖链已被 kconfig 递归展开（首次 defconfig 前的顶层包生效）。
+          # 缺失说明 iStore/curl/tar 依赖链没展开，编译期必然报 .so 缺失，提前失败。
+          for dep in libcurl curl tar luci-app-store; do
+            grep -q "^CONFIG_PACKAGE_${dep}=y$" .config \
+              || { echo "::error::${dep} 未选中（iStore 依赖链未展开，tar/curl 打包会失败）"; grep -E "CONFIG_PACKAGE_(${dep}|luci-app-store)" .config; exit 1; }
+          done
           # 后台地址固定 192.168.6.1（首次启动 uci-defaults 生效）
           mkdir -p files/etc/uci-defaults
           printf '%s\n' '#!/bin/sh' "uci -q set network.lan.ipaddr='192.168.6.1'" 'uci -q commit network' 'exit 0' > files/etc/uci-defaults/zzz-lan-ip
