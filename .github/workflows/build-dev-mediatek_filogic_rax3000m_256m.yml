@@ -194,6 +194,18 @@ jobs:
             fi
           done
           cp config/seed.config .config
+          # 2026-12-11 修复：iStore 依赖链必须在首次 defconfig 之前写入，
+          # 让 kconfig 自动展开依赖（curl -> libcurl -> mbedtls/zlib/ca-bundle，
+          # tar -> xz/zstd/bzip2）。原来只在末次 defconfig 之后 force_sym，
+          # 绕过了依赖解析：curl 包打包时报
+          #   "Package curl is missing dependencies for the following libraries: libcurl.so.4"
+          # tar 也在并行编译阶段失败。
+          for s in libcurl curl tar luci-lib-taskd luci-lua-runtime luci-lib-base \
+                   luci-lib-nixio luci-lib-ip luci-lib-jsonc luci-base luci-app-store; do
+            echo "CONFIG_PACKAGE_${s}=y" >> .config
+          done
+          # IPK：显式锁定 USE_APK=n（Config-build.in 默认 n，防止配方/全局配置翻转）
+          echo '# CONFIG_USE_APK is not set' >> .config
           {
             echo "CONFIG_TARGET_${TARGET}=y"
             [ -n "${SUBTARGET}" ] && echo "CONFIG_TARGET_${TARGET}_${SUBTARGET}=y"
@@ -238,6 +250,7 @@ jobs:
           force_sym luci-theme-argon
           # iStore 依赖链（上游25.12仍存在的包）：kconfig 只提要求不自动选，
           # defconfig 会把它们压成 n，opkg 装 store 时找不到依赖，这里一并写回。
+          force_sym libcurl
           force_sym curl
           force_sym tar
           force_sym luci-lib-taskd
@@ -250,11 +263,17 @@ jobs:
           force_sym luci-app-store
           sed -i 's|^CONFIG_PACKAGE_luci-theme-vantage=y$|# CONFIG_PACKAGE_luci-theme-vantage is not set|' .config
           echo ">>> WR30U 修复：argon 主题 + iStore 已写回 .config"
-          # 默认 IP 固定 192.168.8.1（首次启动 uci-defaults 生效）
+          # 2026-12-11 加固：防止 USE_APK 被翻转成 APK（本仓库固件统一 IPK）
+          sed -i 's/^CONFIG_USE_APK=y$/# CONFIG_USE_APK is not set/' .config
+          grep -q '^CONFIG_USE_APK=y$' .config && { echo '::error::USE_APK=y，与 IPK 要求冲突'; exit 1; } || true
+          # 硬校验：libcurl 缺失会让 curl 打包时报 libcurl.so.4 no such dependency
+          grep -q '^CONFIG_PACKAGE_libcurl=y$' .config \
+            || { echo '::error::libcurl 未选中（curl 打包会失败）'; exit 1; }
+          # 后台地址固定 192.168.6.1（首次启动 uci-defaults 生效）
           mkdir -p files/etc/uci-defaults
-          printf '%s\n' '#!/bin/sh' "uci -q set network.lan.ipaddr='192.168.8.1'" 'uci -q commit network' 'exit 0' > files/etc/uci-defaults/zzz-lan-ip
+          printf '%s\n' '#!/bin/sh' "uci -q set network.lan.ipaddr='192.168.6.1'" 'uci -q commit network' 'exit 0' > files/etc/uci-defaults/zzz-lan-ip
           chmod +x files/etc/uci-defaults/zzz-lan-ip
-          echo ">>> WR30U 修复：默认 IP 设为 192.168.8.1"
+          echo ">>> 默认后台地址设为 192.168.6.1；包管理 IPK（USE_APK=n）"
           sel=$(grep -cE '^CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+=y$' .config || true)
           echo ">>> 本组机型: ${sel:-0} / ${total_devs}（组 ${{ matrix.group }}/${{ matrix.total }}）"
           [ "${sel:-0}" -gt 0 ] || { echo '::warning::本组无机型，跳过编译'; echo 'EMPTY=1' >> "$GITHUB_ENV"; exit 0; }
