@@ -200,7 +200,7 @@ jobs:
           # 绕过了依赖解析：curl 包打包时报
           #   "Package curl is missing dependencies for the following libraries: libcurl.so.4"
           # tar 也在并行编译阶段失败。
-          for s in libcurl curl tar luci-lib-taskd luci-lua-runtime luci-lib-base \
+          for s in libcurl libacl curl tar luci-lib-taskd luci-lua-runtime luci-lib-base \
                    luci-lib-nixio luci-lib-ip luci-lib-jsonc luci-base luci-app-store; do
             echo "CONFIG_PACKAGE_${s}=y" >> .config
           done
@@ -253,6 +253,7 @@ jobs:
           force_sym libcurl
           force_sym curl
           force_sym tar
+          force_sym libacl
           force_sym luci-lib-taskd
           force_sym luci-lua-runtime
           force_sym luci-lib-base
