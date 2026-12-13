@@ -252,11 +252,18 @@ jobs:
           force_sym curl
           force_sym libcurl
           force_sym tar
-          # 2026-12-13 修复：tar 的 TAR_POSIX_ACL/TAR_XATTR 子开关=y 会链接
-          # libacl.so.1 / libattr.so.1；defconfig 阶段 tar 为 n 时这两个库
-          # 依赖未被递归展开，force tar=y 后打包报缺库。此处显式补回。
-          force_sym libacl
-          force_sym libattr
+          # 2026-12-13 根治：iStore/tar 在 defconfig 阶段主符号为 n（common-setup
+          # 移除全局 iStore + 配方 OVERRIDE_PKGS），整条依赖链未递归展开；事后 force
+          # 主符号不触发 kconfig 解析，导致 opkg 安装期逐个报缺 so/依赖。
+          # 这里一次性把 tar 与 iStore 的全部传递依赖主符号 force 回来，避免打地鼠。
+          # tar:      TAR_POSIX_ACL/XATTR/BZIP2/XZ/ZSTD -> libacl libattr bzip2 libbz2 xz-utils liblzma zstd libzstd
+          # iStore:   luci-app-store -> luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc
+          for dep_sym in libacl libattr bzip2 libbz2 xz-utils liblzma zstd libzstd \
+                         luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc; do
+            force_sym "$dep_sym"
+          done
+          # 移除配方带来的 OVERRIDE_PKGS（会把 vendor 的 iStore 包从镜像排除）
+          sed -i 's|^CONFIG_OVERRIDE_PKGS=.*|CONFIG_OVERRIDE_PKGS=""|' .config
           sed -i 's|^CONFIG_PACKAGE_luci-theme-vantage=y$|# CONFIG_PACKAGE_luci-theme-vantage is not set|' .config
           echo ">>> WR30U 修复：argon 主题 + iStore 已写回 .config"
           # 2026-12-11 加固：防止 USE_APK 被翻转成 APK（本仓库固件统一 IPK）
