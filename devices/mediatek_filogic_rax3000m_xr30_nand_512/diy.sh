@@ -250,9 +250,9 @@ TARGET_DEVICES += %(dev)s
 
 devices = [
     dict(dev='cmcc_rax3000m_nand_512', model='RAX3000M',
-         dts='mt7981b-cmcc-rax3000m-nand'),
+         dts='mt7981b-cmcc-rax3000m-nand-512'),
     dict(dev='cmcc_xr30_nand_512', model='XR30',
-         dts='mt7981b-cmcc-xr30-nand'),
+         dts='mt7981b-cmcc-xr30-nand-512'),
 ]
 
 for d in devices:
