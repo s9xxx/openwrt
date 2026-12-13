@@ -252,6 +252,11 @@ jobs:
           force_sym curl
           force_sym libcurl
           force_sym tar
+          # 2026-12-13 修复：tar 的 TAR_POSIX_ACL/TAR_XATTR 子开关=y 会链接
+          # libacl.so.1 / libattr.so.1；defconfig 阶段 tar 为 n 时这两个库
+          # 依赖未被递归展开，force tar=y 后打包报缺库。此处显式补回。
+          force_sym libacl
+          force_sym libattr
           sed -i 's|^CONFIG_PACKAGE_luci-theme-vantage=y$|# CONFIG_PACKAGE_luci-theme-vantage is not set|' .config
           echo ">>> WR30U 修复：argon 主题 + iStore 已写回 .config"
           # 2026-12-11 加固：防止 USE_APK 被翻转成 APK（本仓库固件统一 IPK）
