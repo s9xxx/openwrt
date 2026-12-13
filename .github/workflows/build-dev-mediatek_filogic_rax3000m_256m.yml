@@ -258,8 +258,11 @@ jobs:
           # 这里一次性把 tar 与 iStore 的全部传递依赖主符号 force 回来，避免打地鼠。
           # tar:      TAR_POSIX_ACL/XATTR/BZIP2/XZ/ZSTD -> libacl libattr bzip2 libbz2 xz-utils liblzma zstd libzstd
           # iStore:   luci-app-store -> luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc
+          # luci-lib-jsonc links -llua (liblua.so.5.1.5); provider is liblua (leaf pkg).
+          # 2026-12-13: defconfig had this dep as n (not expanded), causing packaging
+          # missing-library error; force it here to close the chain.
           for dep_sym in libacl libattr bzip2 libbz2 xz-utils liblzma zstd libzstd \
-                         luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc; do
+                         luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc liblua; do
             force_sym "$dep_sym"
           done
           # 移除配方带来的 OVERRIDE_PKGS（会把 vendor 的 iStore 包从镜像排除）
