@@ -267,11 +267,13 @@ jobs:
           # iStore:   luci-app-store -> luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc
           # luci-lib-jsonc links -llua (liblua.so.5.1.5); provider is liblua (leaf pkg).
           # 2026-12-13: defconfig had this dep as n (not expanded), causing packaging
+          # librt (librt.so compat leaf pkg) is required by script-utils & luci-app-store;
+          # defconfig left it n (build.log: 0 mentions), opkg install failed -> force it.
           # missing-library error; force it here to close the chain.
           for dep_sym in libacl libattr bzip2 libbz2 xz-utils liblzma zstd libzstd \
                          luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc liblua \
                          xz lua luci-lib-base luci-lib-nixio luci-lib-ip libubus-lua liblucihttp-lua \
-                         ucode-mod-lua script-utils coreutils coreutils-stty; do
+                         ucode-mod-lua script-utils coreutils coreutils-stty librt; do
             force_sym "$dep_sym"
           done
           # 移除配方带来的 OVERRIDE_PKGS（会把 vendor 的 iStore 包从镜像排除）
