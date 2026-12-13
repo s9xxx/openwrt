@@ -210,6 +210,13 @@ jobs:
           } >> .config
           # 并入配方包配置（白名单，避免 Kwrt 全量包拖垮编译）
           grep -E '^CONFIG_(PACKAGE|LUCI_LANG)_[^=]+=[yn]$' dev-recipe.config >> .config || true
+          # 2026-12-13 根治：common-setup(istore:false) 把配方里的 luci-app-store=y
+          # 改成了 is not set，导致首次 defconfig 时整条依赖链(curl/tar/lua/...)从未展开，
+          # 只能在 defconfig 后 force 主符号、逐层补运行时依赖(无限套娃)。
+          # iStore 的 4 个包已由 istore-zh.sh vendor 到 package/、依赖齐全，这里写回
+          # 顶层符号让 kconfig 递归展开整条链；force_sym 对已=y 符号无副作用。
+          grep -q '^CONFIG_PACKAGE_luci-app-store=y$' dev-recipe.config && \
+            sed -i 's|^# CONFIG_PACKAGE_luci-app-store is not set$|CONFIG_PACKAGE_luci-app-store=y|' .config
           # 并入配方机型：保留 Kwrt/Lede 的 CONFIG_TARGET_DEVICE_... 形式。
           # OpenWrt 25.12 多机型必须用 CONFIG_TARGET_DEVICE_<target>_<sub>_DEVICE_<id>；
           # 之前的“去掉第一个 DEVICE_”转换会落进单机型 choice，导致回退到 openwrt_one。
@@ -262,7 +269,9 @@ jobs:
           # 2026-12-13: defconfig had this dep as n (not expanded), causing packaging
           # missing-library error; force it here to close the chain.
           for dep_sym in libacl libattr bzip2 libbz2 xz-utils liblzma zstd libzstd \
-                         luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc liblua; do
+                         luci-lib-taskd taskd luci-lib-xterm luci-lua-runtime luci-lib-jsonc liblua \
+                         xz lua luci-lib-base luci-lib-nixio luci-lib-ip libubus-lua liblucihttp-lua \
+                         ucode-mod-lua script-utils coreutils coreutils-stty; do
             force_sym "$dep_sym"
           done
           # 移除配方带来的 OVERRIDE_PKGS（会把 vendor 的 iStore 包从镜像排除）
