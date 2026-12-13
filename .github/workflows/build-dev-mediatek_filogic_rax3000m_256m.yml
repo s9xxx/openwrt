@@ -217,16 +217,10 @@ jobs:
           cat dev-recipe.devices >> .config
           # 有 =y 用精选机型；否则 ALL_PROFILES + 配方 =n 排除
           grep -q '=y$' dev-recipe.devices || echo 'CONFIG_TARGET_ALL_PROFILES=y' >> .config
-          # 关键（放最后，确保不被配方 =n 覆盖）：LUCI_DEPENDS 里的 +curl/+tar 是
-          # kconfig depends-on（要求已选），不会自动选中。必须在首次 defconfig 前
-          # 显式写入顶层包，让 make defconfig 递归展开整条链：
-          # curl->libcurl->SSL/zlib, tar->libacl/libattr/bzip2/xz/libzstd->libbz2/liblzma/xz-utils。
-          # 之前只在末次 defconfig 后 force，绕过递归展开，才层层缺 .so。
-          for s in luci-app-store luci-lib-taskd taskd luci-lib-xterm \
-                   curl libcurl tar; do
-            sed -i -E "s|^# CONFIG_PACKAGE_${s} is not set$|CONFIG_PACKAGE_${s}=y|" .config
-            grep -q "^CONFIG_PACKAGE_${s}=y$" .config || echo "CONFIG_PACKAGE_${s}=y" >> .config
-          done
+          # 依赖链（curl/libcurl/tar 及 TAR_* 子开关、libacl/libattr/bzip2/xz/zstd）
+          # 全部交给 make defconfig 依据 LUCI_DEPENDS 递归展开；不在 defconfig 前手工写
+          # 主符号——手工写的主符号会被 defconfig 丢弃（tar 主符号消失即此因），
+          # 主符号统一在最终 defconfig 后用 force_sym 写回。
           make defconfig
           # 收集 defconfig 展开后的全部 y 机型，按取模切片到本组
           mapfile -t ALL_DEVS < <(grep -E '^CONFIG_TARGET(_DEVICE)?_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+_DEVICE_[A-Za-z0-9_-]+=y$' .config | sort)
@@ -254,6 +248,10 @@ jobs:
           # defconfig 后强写依赖会绕过 kconfig 解析，重演连轮缺库失败。
           force_sym luci-theme-argon
           force_sym luci-app-store
+          # iStore 打包依赖 curl/tar；其传递依赖已由 defconfig 展开，这里仅写回主符号。
+          force_sym curl
+          force_sym libcurl
+          force_sym tar
           sed -i 's|^CONFIG_PACKAGE_luci-theme-vantage=y$|# CONFIG_PACKAGE_luci-theme-vantage is not set|' .config
           echo ">>> WR30U 修复：argon 主题 + iStore 已写回 .config"
           # 2026-12-11 加固：防止 USE_APK 被翻转成 APK（本仓库固件统一 IPK）
