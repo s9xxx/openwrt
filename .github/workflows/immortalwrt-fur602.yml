@@ -403,7 +403,7 @@ jobs:
           else
             n=0
             until "${GH[@]}" release create "$TAG" "$B"/*honor_fur-602* \
-              --title "HONOR FUR-602 · ImmortalWrt 24.10（TimouL 闭源 WiFi）· $(date +%Y-%m-%d)" \
+              --title "HONOR FUR-602 · OpenWrt 25.12（TimouL 闭源 WiFi）· $(date +%Y-%m-%d)" \
               --notes-file /tmp/fur602-notes.md; do
               n=$((n + 1))
               if [ "$n" -ge 3 ]; then
