@@ -359,12 +359,18 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.make_release == true || inputs.make_release == 'true' || inputs.make_release == '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 关键：cd src 后工作目录的 git remote 指向源码仓库 SRC_REPO
+          # (s9xxx/immortalwrt-mt798x-6.6)，gh 会据此推断仓库，把 Release
+          # 发到错误仓库并 403 Resource not accessible by integration。
+          # 用 GH_REPO + 显式 --repo 双重锁定为本仓库。
+          GH_REPO: ${{ github.repository }}
         run: |
           set -e
           cd src
           B="$(pwd)/bin/targets/mediatek/filogic"
           TAG="${TAG_PREFIX}-$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
-          echo "TAG=$TAG"
+          echo "TAG=$TAG  REPO=$GITHUB_REPOSITORY"
+          GH=(gh --repo "$GITHUB_REPOSITORY")
           cat > /tmp/fur602-notes.md <<'EOF'
           ## HONOR FUR-602 / FUR-603（MT7981B 128M）
 
@@ -390,20 +396,40 @@ jobs:
           - 闭源 MTK WiFi 全栈 + 硬件 NAT 加速
           - 无线首启增强：CN 国码、5G 160MHz、802.11k/v/r
           EOF
-          n=0
-          until gh release create "$TAG" "$B"/*honor_fur-602* \
-            --title "HONOR FUR-602 · ImmortalWrt 24.10（TimouL 闭源 WiFi）· $(date +%Y-%m-%d)" \
-            --notes-file /tmp/fur602-notes.md; do
-            n=$((n + 1))
-            [ "$n" -ge 3 ] && break
-            echo ">>> 第 $n 次创建/上传失败，60s 后重试"
-            sleep 60
-          done
+          # 若 tag 已存在（重跑），gh release create 会失败（409/422），
+          # 先 view 探测；若已存在则跳过 create，用 upload --clobber 更新，避免误判。
+          if "${GH[@]}" release view "$TAG" >/dev/null 2>&1; then
+            echo ">>> Release $TAG 已存在，跳过 create，直接 upload 更新"
+          else
+            n=0
+            until "${GH[@]}" release create "$TAG" "$B"/*honor_fur-602* \
+              --title "HONOR FUR-602 · ImmortalWrt 24.10（TimouL 闭源 WiFi）· $(date +%Y-%m-%d)" \
+              --notes-file /tmp/fur602-notes.md; do
+              n=$((n + 1))
+              if [ "$n" -ge 3 ]; then
+                echo "::error::创建 Release $TAG 失败（3 次），终止"
+                exit 1
+              fi
+              echo ">>> 第 $n 次创建失败，60s 后重试"
+              sleep 60
+            done
+          fi
+          ok=0
           for i in 1 2 3 4 5; do
-            if gh release upload "$TAG" "$B"/*honor_fur-602* --clobber; then
+            if "${GH[@]}" release upload "$TAG" "$B"/*honor_fur-602* --clobber; then
               echo ">>> 已发布/更新: $TAG"
+              ok=1
               break
+            fi
+            if [ "$i" -ge 5 ]; then
+              echo "::error::上传 Release $TAG 失败（5 次），终止"
+              exit 1
             fi
             echo ">>> 第 $i 次上传失败或撞限速，60s 后重试"
             sleep 60
           done
+          [ "$ok" -eq 1 ] || { echo "::error::Release $TAG 未成功发布"; exit 1; }
+          # 最终断言：Release 必须在目标仓库真实存在，杜绝「success 但无 Release」
+          "${GH[@]}" release view "$TAG" >/dev/null \
+            || { echo "::error::发布后仍查不到 Release $TAG（$GITHUB_REPOSITORY）"; exit 1; }
+          echo "✔ Release 确认存在: $TAG @ $GITHUB_REPOSITORY"
