@@ -5,9 +5,10 @@ name: HONOR FUR-602 (TimouL 闭源 WiFi) · openwrt
 #
 # 方案切换回 TimouL 已验证体系：
 #   - 源码仓库：s9xxx/immortalwrt-mt798x-6.6
-#   - 源码提交：0be8d7699aac404fc540e854723cc686eae20673
-#     该提交由 TimouL 提交，标题为 mediatek: filogic: add support for HONOR FUR-602，
-#     自带原生 FUR-602 DTS / filogic.mk / 02_network / platform.sh / uboot-envtools。
+#   - 源码提交：d5c0be6677824c34d3f26c36fb918e305d550321
+#     基于 TimouL 已验证基线 0be8d7699aac 派生，仅修正 FUR-602 DTS：
+#     从 Factory 分区 0x04/0x0a 读取固化 MAC（gmac0 / WAN），修复重启后 MAC 随机变化。
+#     基线其余内容（filogic.mk / 02_network / platform.sh / uboot-envtools / 闭源 mt_wifi）不变。
 #   - 无线：闭源 MediaTek mt_wifi + WARP v2 + conninfra APSOC + HNAT，
 #     配置逐项对齐 TimouL 的 honor_fur-602-k6.6 实机出包配置。
 #
@@ -49,7 +50,7 @@ env:
   SRC_REPO: https://github.com/s9xxx/immortalwrt-mt798x-6.6.git
   SRC_BRANCH: openwrt-24.10-6.6
   # TimouL 实机出包对应的已验证基线（6.6.95 + 原生 FUR-602 适配 + 闭源 mt_wifi）
-  BASE_COMMIT: 0be8d7699aac404fc540e854723cc686eae20673
+  BASE_COMMIT: d5c0be6677824c34d3f26c36fb918e305d550321
   CONFIG_FILE: .github/fur602/honor_fur-602.config
   TAG_PREFIX: openwrt-25.12-fur602
   CCACHE_DIR: ${{ github.workspace }}/src/.ccache
@@ -374,7 +375,7 @@ jobs:
           cat > /tmp/fur602-notes.md <<'EOF'
           ## HONOR FUR-602 / FUR-603（MT7981B 128M）
 
-          源码锁定 TimouL 已实机验证基线 `0be8d7699aac404fc540e854723cc686eae20673`，
+          源码锁定 TimouL 已实机验证基线 `d5c0be6677824c34d3f26c36fb918e305d550321`，
           内核 6.6.95，无线使用闭源 MediaTek MTK WiFi 全栈：
           `kmod-mt_wifi` + `WARP v2` + `conninfra APSOC` + `HNAT`。
 
